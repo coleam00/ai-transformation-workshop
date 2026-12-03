@@ -10,6 +10,12 @@ export const env = {
   // Admin dashboard passcode. Empty by default, which denies access;
   // real environments provide it.
   ADMIN_PASSCODE: getOptionalEnv("ADMIN_PASSCODE", ""),
+  // Secret used to sign voter identity tokens so they can't be forged or
+  // guessed. Empty by default; when unset a random per-process secret is
+  // used instead (see voter-token-signing.ts), which means tokens won't
+  // survive a restart or be valid across multiple instances. Production
+  // deployments should set this to a long, random value.
+  VOTER_TOKEN_SECRET: getOptionalEnv("VOTER_TOKEN_SECRET", ""),
 } as const;
 
 export type Env = typeof env;

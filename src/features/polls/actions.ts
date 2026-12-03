@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getLogger } from "@/core/logging";
-import { getOrCreateVoterToken } from "@/features/polls/voter-token";
+import { getVoterToken } from "@/features/polls/voter-token";
 import { CastVoteSchema, CreatePollSchema } from "./schemas";
 import { castVote as castVoteService, createPoll as createPollService } from "./service";
 
@@ -78,7 +78,15 @@ export async function castVoteAction(
     return { status: "error", error: "Please choose an option before voting" };
   }
 
-  const voterToken = await getOrCreateVoterToken();
+  const voterToken = await getVoterToken();
+  if (!voterToken) {
+    logger.warn({ pollId }, "poll.vote_missing_voter_token");
+    return {
+      status: "error",
+      error:
+        "Your voting session is missing or invalid. Please reload the poll page and try again.",
+    };
+  }
 
   const parsed = CastVoteSchema.safeParse({ pollId, optionId, voterToken });
   if (!parsed.success) {

@@ -1,27 +1,15 @@
-import { randomUUID } from "node:crypto";
-
 import { cookies } from "next/headers";
 
-const COOKIE_NAME = "poll_voter_token";
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+import { VOTER_TOKEN_COOKIE, verifyVoterToken } from "@/features/polls/voter-token-signing";
 
-export async function getOrCreateVoterToken(): Promise<string> {
-  const store = await cookies();
-  const existing = store.get(COOKIE_NAME)?.value;
-  if (existing && existing.length > 0) {
-    return existing;
-  }
-  const token = randomUUID();
-  store.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: ONE_YEAR_SECONDS,
-  });
-  return token;
-}
-
+/**
+ * Read the caller's voter identity token, if any, without ever minting a
+ * new one. A missing or invalid cookie yields `undefined`. Issuing fresh
+ * tokens is handled exclusively by the proxy (see src/proxy.ts) on GET
+ * requests, so this function is safe to call from the vote-casting path
+ * without accidentally granting an anonymous caller a free new identity.
+ */
 export async function getVoterToken(): Promise<string | undefined> {
   const store = await cookies();
-  return store.get(COOKIE_NAME)?.value;
+  return verifyVoterToken(store.get(VOTER_TOKEN_COOKIE)?.value);
 }
