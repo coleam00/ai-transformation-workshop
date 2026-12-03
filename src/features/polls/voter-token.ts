@@ -15,6 +15,7 @@ export async function getOrCreateVoterToken(): Promise<string> {
   store.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env["NODE_ENV"] === "production",
     path: "/",
     maxAge: ONE_YEAR_SECONDS,
   });
