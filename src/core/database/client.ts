@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 
 import { env } from "@/core/config/env";
 
+import { ensureSecurityConstraints } from "./constraints";
 import * as schema from "./schema";
 
 function resolveDatabasePath(databaseUrl: string): string {
@@ -12,6 +13,10 @@ function resolveDatabasePath(databaseUrl: string): string {
 const sqlite = new BetterSqlite3(resolveDatabasePath(env.DATABASE_URL));
 sqlite.pragma("journal_mode = WAL");
 sqlite.pragma("foreign_keys = ON");
+
+ensureSecurityConstraints(sqlite);
+
+export { ensureSecurityConstraints };
 
 export const db = drizzle(sqlite, { schema });
 

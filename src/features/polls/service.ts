@@ -2,6 +2,7 @@ import { getLogger } from "@/core/logging";
 
 import {
   DuplicateVoteError,
+  InvalidVoterTokenError,
   PollNotFoundError,
   PollOptionMismatchError,
   PollOptionNotFoundError,
@@ -47,15 +48,44 @@ export function castVote(input: CastVoteInput): { recorded: boolean; alreadyVote
     throw new PollOptionMismatchError();
   }
 
+  if (!repository.isVoterTokenIssued(input.voterToken)) {
+    logger.warn({ pollId: input.pollId }, "poll.vote_invalid_token");
+    throw new InvalidVoterTokenError();
+  }
+
   const existing = repository.findVoteByToken(input.pollId, input.voterToken);
   if (existing) {
     logger.info({ pollId: input.pollId }, "poll.vote_duplicate");
     throw new DuplicateVoteError();
   }
 
-  repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  const recorded = repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  if (!recorded) {
+    // Lost a race with another concurrent request for the same
+    // (pollId, voterToken) pair; the unique index rejected the insert.
+    logger.info({ pollId: input.pollId }, "poll.vote_duplicate");
+    throw new DuplicateVoteError();
+  }
   logger.info({ pollId: input.pollId }, "poll.vote_completed");
   return { recorded: true, alreadyVoted: false };
+}
+
+/**
+ * Issue a brand-new, server-authoritative voter token and register it so it
+ * passes `isVoterTokenIssued` checks during voting. Intended to be called
+ * from voter-token.ts when no valid token cookie is present yet.
+ */
+export function issueVoterToken(token: string): void {
+  repository.registerVoterToken(token);
+}
+
+/**
+ * Returns true only if `token` was previously issued by this server.
+ * Exposed for voter-token.ts so it never needs to import the repository (and
+ * transitively the database client) directly.
+ */
+export function isVoterTokenIssued(token: string): boolean {
+  return repository.isVoterTokenIssued(token);
 }
 
 export function getResults(pollId: string): PollResults {

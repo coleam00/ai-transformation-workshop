@@ -19,7 +19,7 @@ export type CreatePollInput = z.infer<typeof CreatePollSchema>;
 export const CastVoteSchema = z.object({
   pollId: z.string().min(1),
   optionId: z.string().min(1),
-  voterToken: z.string().min(1).max(128),
+  voterToken: z.uuid("Invalid voter token"),
 });
 
 export type CastVoteInput = z.infer<typeof CastVoteSchema>;

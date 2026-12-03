@@ -51,7 +51,7 @@ describe("CastVoteSchema", () => {
     const result = CastVoteSchema.safeParse({
       pollId: "poll-1",
       optionId: "opt-1",
-      voterToken: "abc123",
+      voterToken: "123e4567-e89b-12d3-a456-426614174000",
     });
     expect(result.success).toBe(true);
   });
@@ -60,7 +60,16 @@ describe("CastVoteSchema", () => {
     const result = CastVoteSchema.safeParse({
       pollId: "",
       optionId: "opt-1",
-      voterToken: "abc",
+      voterToken: "123e4567-e89b-12d3-a456-426614174000",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a non-UUID voter token", () => {
+    const result = CastVoteSchema.safeParse({
+      pollId: "poll-1",
+      optionId: "opt-1",
+      voterToken: "abc123",
     });
     expect(result.success).toBe(false);
   });
