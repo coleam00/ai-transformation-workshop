@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 
 import { db } from "@/core/database/client";
 import { pollOptions, polls, votes } from "@/core/database/schema";
@@ -60,14 +61,15 @@ export function findVoteByToken(pollId: string, voterToken: string): Vote | unde
     .all()[0];
 }
 
-export function recordVote(pollId: string, optionId: string, voterToken: string): Vote {
+export function recordVote(pollId: string, optionId: string, voterToken: string): Vote | undefined {
   const id = randomUUID();
-  const inserted = db.insert(votes).values({ id, pollId, optionId, voterToken }).returning().all();
-  const row = inserted[0];
-  if (!row) {
-    throw new Error("Failed to insert vote");
-  }
-  return row;
+  const inserted = db
+    .insert(votes)
+    .values({ id, pollId, optionId, voterToken })
+    .onConflictDoNothing({ target: [votes.pollId, votes.voterToken] })
+    .returning()
+    .all();
+  return inserted[0];
 }
 
 export function listRecentPolls(limit = 10): Poll[] {
@@ -75,6 +77,13 @@ export function listRecentPolls(limit = 10): Poll[] {
 }
 
 export function aggregateResults(pollId: string): PollResultOption[] {
+  // Dedup guard: only the earliest vote row per (poll_id, voter_token) is
+  // eligible to join and be counted. Any later row sharing the same
+  // voter_token on the same poll (e.g. from vote stuffing) is excluded via
+  // the correlated NOT EXISTS lookup below, so counts stay server-authoritative
+  // and bounded to "at most one vote per voter per poll".
+  const earlierVotes = alias(votes, "earlier_votes");
+
   const rows = db
     .select({
       id: pollOptions.id,
@@ -83,7 +92,28 @@ export function aggregateResults(pollId: string): PollResultOption[] {
       voteCount: sql<number>`count(${votes.id})`.mapWith(Number),
     })
     .from(pollOptions)
-    .leftJoin(votes, eq(votes.optionId, pollOptions.id))
+    .leftJoin(
+      votes,
+      and(
+        eq(votes.optionId, pollOptions.id),
+        eq(votes.pollId, pollOptions.pollId),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(earlierVotes)
+            .where(
+              and(
+                eq(earlierVotes.pollId, votes.pollId),
+                eq(earlierVotes.voterToken, votes.voterToken),
+                or(
+                  lt(earlierVotes.createdAt, votes.createdAt),
+                  and(eq(earlierVotes.createdAt, votes.createdAt), lt(earlierVotes.id, votes.id)),
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
     .where(eq(pollOptions.pollId, pollId))
     .groupBy(pollOptions.id)
     .orderBy(asc(pollOptions.position))

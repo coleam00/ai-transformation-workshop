@@ -53,7 +53,14 @@ export function castVote(input: CastVoteInput): { recorded: boolean; alreadyVote
     throw new DuplicateVoteError();
   }
 
-  repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  const vote = repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  if (!vote) {
+    // Lost a race against a concurrent insert for the same (poll, voter) pair;
+    // the unique index rejected this row, so treat it the same as a pre-checked
+    // duplicate vote.
+    logger.info({ pollId: input.pollId }, "poll.vote_duplicate");
+    throw new DuplicateVoteError();
+  }
   logger.info({ pollId: input.pollId }, "poll.vote_completed");
   return { recorded: true, alreadyVoted: false };
 }
