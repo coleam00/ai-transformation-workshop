@@ -1,14 +1,38 @@
 "use server";
 
+import { createHash } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getLogger } from "@/core/logging";
 import { getOrCreateVoterToken } from "@/features/polls/voter-token";
+import { checkPollCreationAllowed } from "./rate-limit";
 import { CastVoteSchema, CreatePollSchema } from "./schemas";
 import { castVote as castVoteService, createPoll as createPollService } from "./service";
 
 const logger = getLogger("polls.actions");
+
+async function getClientKey(): Promise<string> {
+  const headerList = await headers();
+  const forwardedFor = headerList.get("x-forwarded-for");
+  if (forwardedFor) {
+    const first = forwardedFor.split(",")[0]?.trim();
+    if (first) {
+      return first;
+    }
+  }
+  const realIp = headerList.get("x-real-ip");
+  if (realIp) {
+    return realIp;
+  }
+  return "unknown";
+}
+
+function hashClientKey(clientKey: string): string {
+  return createHash("sha256").update(clientKey).digest("hex").slice(0, 16);
+}
 
 export type CreatePollState = {
   status: "idle" | "error";
@@ -43,6 +67,17 @@ export async function createPollAction(
     return { status: "error", error: "Please fix the errors below", fieldErrors };
   }
 
+  const clientKey = await getClientKey();
+  const hashedClientKey = hashClientKey(clientKey);
+
+  if (!checkPollCreationAllowed(clientKey)) {
+    logger.warn({ client: hashedClientKey }, "poll.create_rate_limited");
+    return {
+      status: "error",
+      error: "Too many polls created. Please try again later.",
+    };
+  }
+
   let pollId: string | undefined;
   try {
     const poll = createPollService(parsed.data);
@@ -56,6 +91,7 @@ export async function createPollAction(
   }
 
   if (pollId) {
+    logger.info({ pollId, client: hashedClientKey }, "poll.create_attributed");
     revalidatePath("/");
     redirect(`/poll/${pollId}`);
   }
