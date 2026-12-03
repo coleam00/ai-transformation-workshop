@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { asc, desc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/core/database/client";
-import { pollOptions, polls, votes } from "@/core/database/schema";
+import { pollOptions, polls, voterTokens, votes } from "@/core/database/schema";
 
 import type { NewPoll, NewPollOption, Poll, PollOption, PollResultOption, Vote } from "./models";
 
@@ -60,14 +60,46 @@ export function findVoteByToken(pollId: string, voterToken: string): Vote | unde
     .all()[0];
 }
 
-export function recordVote(pollId: string, optionId: string, voterToken: string): Vote {
+/**
+ * Register a voter token in the server-side registry. Tokens must be
+ * registered here (server-issued) before they may be used to cast a vote;
+ * see `isVoterTokenIssued`. Idempotent: re-registering an existing token is a
+ * no-op.
+ */
+export function registerVoterToken(token: string): void {
+  db.insert(voterTokens).values({ token }).onConflictDoNothing({ target: voterTokens.token }).run();
+}
+
+/**
+ * Returns true only if `token` was previously issued by this server via
+ * `registerVoterToken`. Used to reject client-forged voter tokens.
+ */
+export function isVoterTokenIssued(token: string): boolean {
+  const row = db
+    .select({ token: voterTokens.token })
+    .from(voterTokens)
+    .where(eq(voterTokens.token, token))
+    .limit(1)
+    .all()[0];
+  return row !== undefined;
+}
+
+/**
+ * Atomically records a vote. Relies on the `votes_poll_voter_unique` unique
+ * index on (poll_id, voter_token) to guarantee at most one vote per voter
+ * token per poll, even under concurrent requests. Returns `undefined` when
+ * the insert was rejected because a vote already exists for this
+ * (pollId, voterToken) pair, so callers can surface a DuplicateVoteError.
+ */
+export function recordVote(pollId: string, optionId: string, voterToken: string): Vote | undefined {
   const id = randomUUID();
-  const inserted = db.insert(votes).values({ id, pollId, optionId, voterToken }).returning().all();
-  const row = inserted[0];
-  if (!row) {
-    throw new Error("Failed to insert vote");
-  }
-  return row;
+  const inserted = db
+    .insert(votes)
+    .values({ id, pollId, optionId, voterToken })
+    .onConflictDoNothing({ target: [votes.pollId, votes.voterToken] })
+    .returning()
+    .all();
+  return inserted[0];
 }
 
 export function listRecentPolls(limit = 10): Poll[] {

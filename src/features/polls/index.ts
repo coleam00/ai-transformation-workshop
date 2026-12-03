@@ -1,5 +1,6 @@
 export {
   DuplicateVoteError,
+  InvalidVoterTokenError,
   PollError,
   PollNotFoundError,
   PollOptionMismatchError,
@@ -25,5 +26,7 @@ export {
   getPollWithOptions,
   getResults,
   hasVoted,
+  issueVoterToken,
+  isVoterTokenIssued,
   listRecentPolls,
 } from "./service";

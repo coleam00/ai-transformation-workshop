@@ -33,3 +33,13 @@ export class DuplicateVoteError extends PollError {
     super("You have already voted on this poll", "POLL_DUPLICATE_VOTE", 409);
   }
 }
+
+export class InvalidVoterTokenError extends PollError {
+  constructor() {
+    super(
+      "Your voting session is invalid. Please reload the page and try again",
+      "POLL_INVALID_VOTER_TOKEN",
+      403,
+    );
+  }
+}
