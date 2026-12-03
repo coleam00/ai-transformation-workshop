@@ -47,13 +47,21 @@ export function castVote(input: CastVoteInput): { recorded: boolean; alreadyVote
     throw new PollOptionMismatchError();
   }
 
+  // Fast-path check to avoid unnecessary work/logging for the common case;
+  // the authoritative duplicate check is the unique index enforced below.
   const existing = repository.findVoteByToken(input.pollId, input.voterToken);
   if (existing) {
     logger.info({ pollId: input.pollId }, "poll.vote_duplicate");
     throw new DuplicateVoteError();
   }
 
-  repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  const recorded = repository.recordVote(input.pollId, input.optionId, input.voterToken);
+  if (!recorded) {
+    // Lost a race with a concurrent request for the same (pollId, voterToken):
+    // the unique index rejected the insert via ON CONFLICT DO NOTHING.
+    logger.info({ pollId: input.pollId }, "poll.vote_duplicate");
+    throw new DuplicateVoteError();
+  }
   logger.info({ pollId: input.pollId }, "poll.vote_completed");
   return { recorded: true, alreadyVoted: false };
 }

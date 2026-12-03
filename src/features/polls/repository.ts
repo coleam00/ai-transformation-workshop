@@ -60,14 +60,22 @@ export function findVoteByToken(pollId: string, voterToken: string): Vote | unde
     .all()[0];
 }
 
-export function recordVote(pollId: string, optionId: string, voterToken: string): Vote {
+/**
+ * Atomically records a vote, relying on the `votes_poll_voter_unique` index
+ * (poll_id, voter_token) to prevent duplicate votes under concurrent
+ * requests. When a conflicting row already exists, the INSERT is a no-op
+ * (`ON CONFLICT DO NOTHING`) and this returns `undefined` so the caller can
+ * treat it as a duplicate vote rather than silently double-counting.
+ */
+export function recordVote(pollId: string, optionId: string, voterToken: string): Vote | undefined {
   const id = randomUUID();
-  const inserted = db.insert(votes).values({ id, pollId, optionId, voterToken }).returning().all();
-  const row = inserted[0];
-  if (!row) {
-    throw new Error("Failed to insert vote");
-  }
-  return row;
+  const inserted = db
+    .insert(votes)
+    .values({ id, pollId, optionId, voterToken })
+    .onConflictDoNothing({ target: [votes.pollId, votes.voterToken] })
+    .returning()
+    .all();
+  return inserted[0];
 }
 
 export function listRecentPolls(limit = 10): Poll[] {
