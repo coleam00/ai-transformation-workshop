@@ -5,7 +5,14 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/core/database/client";
 import { pollOptions, polls, votes } from "@/core/database/schema";
 
+import { DuplicateVoteError } from "./errors";
 import type { NewPoll, NewPollOption, Poll, PollOption, PollResultOption, Vote } from "./models";
+
+function isUniqueConstraintError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  const causeCode = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+  return code === "SQLITE_CONSTRAINT_UNIQUE" || causeCode === "SQLITE_CONSTRAINT_UNIQUE";
+}
 
 export function createPoll(data: Omit<NewPoll, "id" | "createdAt">): Poll {
   const id = randomUUID();
@@ -62,7 +69,15 @@ export function findVoteByToken(pollId: string, voterToken: string): Vote | unde
 
 export function recordVote(pollId: string, optionId: string, voterToken: string): Vote {
   const id = randomUUID();
-  const inserted = db.insert(votes).values({ id, pollId, optionId, voterToken }).returning().all();
+  let inserted: Vote[];
+  try {
+    inserted = db.insert(votes).values({ id, pollId, optionId, voterToken }).returning().all();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new DuplicateVoteError();
+    }
+    throw error;
+  }
   const row = inserted[0];
   if (!row) {
     throw new Error("Failed to insert vote");
